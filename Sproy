@@ -1,0 +1,370 @@
+--// SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+--// UI
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+local Window = Rayfield:CreateWindow({
+    Name = "RH4X",
+    LoadingTitle = "RH4X",
+    LoadingSubtitle = "@By Bielzin_sk1",
+    ConfigurationSaving = {Enabled = false}
+})
+
+--// TABS
+local TabAimbot = Window:CreateTab("Aimbot")
+local TabESP = Window:CreateTab("ESP")
+local TabConfig = Window:CreateTab("Configurações")
+local TabRage = Window:CreateTab("Rage")
+local TabFPS = Window:CreateTab("FPS")
+
+--// AIMBOT VARS
+local Master=false
+local Aimbot=false
+local AimPart="Head"
+local FOV=120
+local Smooth=0.25
+local ShowFOV=false
+local WallCheck=false
+local TeamCheck=true
+
+-- SG DELAY
+local SGDelay=false
+local SGFrames=0
+local SGCounter=0
+local SGTarget=nil
+
+--// ESP VARS
+local ESP={
+    Enabled=false,
+    Fill=false,
+    FillTransparency=0.25,
+    Health=false,
+    Name=false,
+    Distance=false,
+    Tool=false,
+    Tracer=false
+}
+
+--// COLORS
+local Colors={
+    Box=Color3.fromRGB(255,255,255),
+    Fill=Color3.fromRGB(255,255,255),
+    Health=Color3.fromRGB(0,255,0),
+    Tracer=Color3.fromRGB(255,255,255),
+    Name=Color3.fromRGB(170,170,170),
+    Distance=Color3.fromRGB(170,170,170),
+    FOV=Color3.fromRGB(255,255,255)
+}
+
+--// FOV
+local FovCircle=Drawing.new("Circle")
+FovCircle.Thickness=2
+FovCircle.Filled=false
+FovCircle.Visible=false
+
+--// RAGE VARS
+local RageEnabled=false
+local RageSpeed=false
+local RageJump=false
+local RageSpeedSlider=0
+local RageJumpSlider=0
+
+--// UTILS
+local function IsEnemy(p)
+    if p==LocalPlayer then return false end
+    if TeamCheck and p.Team==LocalPlayer.Team then return false end
+    local h=p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+    return h and h.Health>0
+end
+
+local function VisiblePart(p,part)
+    if not WallCheck then return true end
+    local params=RaycastParams.new()
+    params.FilterType=Enum.RaycastFilterType.Blacklist
+    params.FilterDescendantsInstances={LocalPlayer.Character}
+    local res=workspace:Raycast(Camera.CFrame.Position,part.Position-Camera.CFrame.Position,params)
+    return not res or res.Instance:IsDescendantOf(p.Character)
+end
+
+local function GetAimPart(char)
+    return char:FindFirstChild(AimPart)
+        or char:FindFirstChild("Head")
+        or char:FindFirstChild("UpperTorso")
+        or char:FindFirstChild("HumanoidRootPart")
+end
+
+--// TARGET
+local function GetTarget()
+    local best=nil
+    local dist=math.huge
+    local center=Camera.ViewportSize/2
+    for _,p in ipairs(Players:GetPlayers()) do
+        if IsEnemy(p) and p.Character then
+            local part=GetAimPart(p.Character)
+            if part and VisiblePart(p,part) then
+                local pos,on=Camera:WorldToViewportPoint(part.Position)
+                if on then
+                    local mag=(Vector2.new(pos.X,pos.Y)-center).Magnitude
+                    if mag<FOV and mag<dist then
+                        dist=mag
+                        best=p
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+--// DRAW
+local function Line() local l=Drawing.new("Line") l.Thickness=2 l.Visible=false return l end
+local function Square(f) local s=Drawing.new("Square") s.Filled=f s.Thickness=0 s.Visible=false return s end
+local function Text() local t=Drawing.new("Text") t.Center=true t.Outline=true t.Size=13 t.Visible=false return t end
+
+--// ESP CACHE
+local Cache={}
+
+local function RemoveESP(p)
+    if Cache[p] then
+        for _,v in pairs(Cache[p]) do
+            if typeof(v)=="table" then
+                for _,i in pairs(v) do i:Remove() end
+            else v:Remove() end
+        end
+        Cache[p]=nil
+    end
+end
+
+local function CreateESP(p)
+    RemoveESP(p)
+    Cache[p]={
+        Box={Line(),Line(),Line(),Line(),Line(),Line(),Line(),Line()},
+        Fill=Square(true),
+        Health=Square(true),
+        Name=Text(),
+        Distance=Text(),
+        Tracer=Line()
+    }
+end
+
+for _,p in ipairs(Players:GetPlayers()) do
+    if p~=LocalPlayer then
+        CreateESP(p)
+        p.CharacterAdded:Connect(function()
+            task.wait(0.3)
+            CreateESP(p)
+        end)
+    end
+end
+
+Players.PlayerAdded:Connect(function(p)
+    if p~=LocalPlayer then
+        p.CharacterAdded:Connect(function()
+            task.wait(0.3)
+            CreateESP(p)
+        end)
+    end
+end)
+
+Players.PlayerRemoving:Connect(RemoveESP)
+
+--// MAIN LOOP
+RunService.RenderStepped:Connect(function()
+    -- FOV
+    FovCircle.Visible=Master and Aimbot and ShowFOV
+    FovCircle.Position=Camera.ViewportSize/2
+    FovCircle.Radius=FOV
+    FovCircle.Color=Colors.FOV
+
+    -- AIMBOT
+    if Master and Aimbot then
+        local target=GetTarget()
+        if target~=SGTarget then
+            SGTarget=target
+            SGCounter=0 -- Reinicia contagem ao trocar de alvo
+        end
+
+        if target and target.Character then
+            local part
+            if SGDelay and SGFrames>0 and SGCounter<SGFrames then
+                -- Mira no peito
+                part=target.Character:FindFirstChild("UpperTorso") 
+                    or target.Character:FindFirstChild("HumanoidRootPart")
+            else
+                -- Mira na parte selecionada
+                part=GetAimPart(target.Character)
+            end
+
+            if part then
+                Camera.CFrame=Camera.CFrame:Lerp(
+                    CFrame.new(Camera.CFrame.Position,part.Position),
+                    Smooth
+                )
+                SGCounter += 1
+            end
+        end
+    else
+        SGTarget=nil
+        SGCounter=0
+    end
+
+    -- ESP
+    for p,d in pairs(Cache) do
+        for _,v in pairs(d.Box) do v.Visible=false end
+        d.Fill.Visible=false
+        d.Health.Visible=false
+        d.Name.Visible=false
+        d.Distance.Visible=false
+        d.Tracer.Visible=false
+
+        if not ESP.Enabled or not IsEnemy(p) or not p.Character then continue end
+
+        local root=p.Character:FindFirstChild("HumanoidRootPart")
+        local hum=p.Character:FindFirstChildOfClass("Humanoid")
+        if not root or not hum or hum.MaxHealth<=0 then continue end
+
+        local pos,on=Camera:WorldToViewportPoint(root.Position)
+        if not on then continue end
+
+        local scale=math.clamp(300/(root.Position-Camera.CFrame.Position).Magnitude,0.6,1)
+        local w,h=24*scale,50*scale
+        local x,y=pos.X-w/2,pos.Y-h/2
+
+        for i=1,8 do
+            local c=d.Box[i]
+            local x1,y1,x2,y2=x,y,x+w,y+h
+            if i==1 then c.From=Vector2.new(x1,y1); c.To=Vector2.new(x1+w*0.3,y1)
+            elseif i==2 then c.From=Vector2.new(x1,y1); c.To=Vector2.new(x1,y1+h*0.3)
+            elseif i==3 then c.From=Vector2.new(x2,y1); c.To=Vector2.new(x2-w*0.3,y1)
+            elseif i==4 then c.From=Vector2.new(x2,y1); c.To=Vector2.new(x2,y1+h*0.3)
+            elseif i==5 then c.From=Vector2.new(x1,y2); c.To=Vector2.new(x1+w*0.3,y2)
+            elseif i==6 then c.From=Vector2.new(x1,y2); c.To=Vector2.new(x1,y2-h*0.3)
+            elseif i==7 then c.From=Vector2.new(x2,y2); c.To=Vector2.new(x2-w*0.3,y2)
+            elseif i==8 then c.From=Vector2.new(x2,y2); c.To=Vector2.new(x2,y2-h*0.3)
+            end
+            c.Color=Colors.Box
+            c.Visible=true
+        end
+
+        if ESP.Fill then
+            d.Fill.Position=Vector2.new(x,y)
+            d.Fill.Size=Vector2.new(w,h)
+            d.Fill.Color=Colors.Fill
+            d.Fill.Transparency=ESP.FillTransparency
+            d.Fill.Visible=true
+        end
+
+        if ESP.Health then
+            local hp=math.clamp(hum.Health/hum.MaxHealth,0,1)
+            d.Health.Position=Vector2.new(x-6,y+h*(1-hp))
+            d.Health.Size=Vector2.new(4,h*hp)
+            d.Health.Color=Colors.Health
+            d.Health.Visible=true
+        end
+
+        if ESP.Name then
+            d.Name.Text=p.Name
+            d.Name.Position=Vector2.new(pos.X,y-14)
+            d.Name.Color=Colors.Name
+            d.Name.Visible=true
+        end
+
+        if ESP.Distance then
+            d.Distance.Text=math.floor((Camera.CFrame.Position-root.Position).Magnitude).."m"
+            d.Distance.Position=Vector2.new(x+w+18,pos.Y)
+            d.Distance.Color=Colors.Distance
+            d.Distance.Visible=true
+        end
+
+        if ESP.Tracer then
+            d.Tracer.From=Camera.ViewportSize/2
+            d.Tracer.To=Vector2.new(pos.X,pos.Y)
+            d.Tracer.Color=Colors.Tracer
+            d.Tracer.Visible=true
+        end
+    end
+
+    -- RAGE
+    local hum=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    if hum and RageEnabled then
+        if RageSpeed and RageSpeedSlider>0 then
+            hum.WalkSpeed=RageSpeedSlider
+        end
+        if RageJump and RageJumpSlider>0 then
+            hum.UseJumpPower=true
+            hum.JumpPower=RageJumpSlider
+        end
+    end
+end)
+
+--// UI AIMBOT
+TabAimbot:CreateToggle({Name="Master",Callback=function(v)Master=v end})
+TabAimbot:CreateToggle({Name="Aimbot",Callback=function(v)Aimbot=v end})
+TabAimbot:CreateToggle({Name="Delay da mira (peito → cabeça)",Callback=function(v)SGDelay=v end})
+TabAimbot:CreateSlider({Name="Frames no peito",Range={0,20},CurrentValue=0,Increment=1,Callback=function(v)SGFrames=v end})
+TabAimbot:CreateToggle({Name="Wall Check",Callback=function(v)WallCheck=v end})
+TabAimbot:CreateToggle({Name="Mostrar FOV",Callback=function(v)ShowFOV=v end})
+TabAimbot:CreateDropdown({
+    Name="Parte da mira",
+    Options={"Cabeça","Pescoço","Peito"},
+    Callback=function(v)
+        AimPart=(v=="Cabeça" and "Head") or (v=="Pescoço" and "UpperTorso") or "HumanoidRootPart"
+    end
+})
+TabAimbot:CreateSlider({Name="FOV",Range={30,400},CurrentValue=FOV,Increment=1,Callback=function(v)FOV=v end})
+TabAimbot:CreateSlider({Name="Velocidade da mira",Range={0.05,1},CurrentValue=Smooth,Increment=0.01,Callback=function(v)Smooth=v end})
+
+--// UI ESP
+TabESP:CreateToggle({Name="ESP Box",Callback=function(v)ESP.Enabled=v end})
+TabESP:CreateToggle({Name="Fill",Callback=function(v)ESP.Fill=v end})
+TabESP:CreateToggle({Name="Vida",Callback=function(v)ESP.Health=v end})
+TabESP:CreateToggle({Name="Nome",Callback=function(v)ESP.Name=v end})
+TabESP:CreateToggle({Name="Distância",Callback=function(v)ESP.Distance=v end})
+TabESP:CreateToggle({Name="Tracer",Callback=function(v)ESP.Tracer=v end})
+TabESP:CreateToggle({Name="Team Check",Callback=function(v)TeamCheck=v end,CurrentValue=true})
+
+--// CONFIG CORES (Corrigido)
+TabConfig:CreateColorPicker({Name="Cor Box",Color=Colors.Box,Callback=function(v)Colors.Box=v end,Flag="Box"})
+TabConfig:CreateColorPicker({Name="Cor Fill",Color=Colors.Fill,Callback=function(v)Colors.Fill=v end,Flag="Fill"})
+TabConfig:CreateColorPicker({Name="Cor Vida",Color=Colors.Health,Callback=function(v)Colors.Health=v end,Flag="Health"})
+TabConfig:CreateColorPicker({Name="Cor Tracer",Color=Colors.Tracer,Callback=function(v)Colors.Tracer=v end,Flag="Tracer"})
+TabConfig:CreateColorPicker({Name="Cor Nome",Color=Colors.Name,Callback=function(v)Colors.Name=v end,Flag="Name"})
+TabConfig:CreateColorPicker({Name="Cor Distância",Color=Colors.Distance,Callback=function(v)Colors.Distance=v end,Flag="Distance"})
+TabConfig:CreateColorPicker({Name="Cor FOV",Color=Colors.FOV,Callback=function(v)Colors.FOV=v end,Flag="FOV"})
+
+--// UI RAGE
+TabRage:CreateLabel("⚠️ Risco alto de ban")
+TabRage:CreateToggle({Name="Ativar Rage",Callback=function(v)RageEnabled=v end})
+TabRage:CreateToggle({Name="Super Velocidade",Callback=function(v)RageSpeed=v end})
+TabRage:CreateSlider({Name="Velocidade Rage",Range={0,50},CurrentValue=RageSpeedSlider,Increment=1,Callback=function(v)RageSpeedSlider=v end})
+TabRage:CreateToggle({Name="Super Pulo",Callback=function(v)RageJump=v end})
+TabRage:CreateSlider({Name="Altura do Pulo",Range={0,100},CurrentValue=RageJumpSlider,Increment=1,Callback=function(v)RageJumpSlider=v end})
+
+--// FPS TAB
+local FPSLabel=TabFPS:CreateLabel("FPS: 0")
+local frames=0
+local last=tick()
+
+RunService.RenderStepped:Connect(function()
+    frames+=1
+    if tick()-last>=1 then
+        FPSLabel:Set("FPS: "..frames)
+        frames=0
+        last=tick()
+    end
+end)
+
+TabFPS:CreateToggle({
+    Name="Otimização Gráfica",
+    Callback=function(v)
+        if v then
+            Lighting.GlobalShadows=false
+            Lighting.FogEnd=9e9
+            settings().Rendering.QualityLevel=Enum.QualityLevel.Level01
+        end
+    end
+})
